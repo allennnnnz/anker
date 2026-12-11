@@ -20,6 +20,8 @@ anker-client = "anker.client:main"
 anker-service = "anker.manager:main"
 anker-usage-card = "anker.usage_card:main"
 anker-autostart = "anker.autostart:main"
+anker-event = "anker.event_cli:main"
+anker-agent-hooks = "anker.hooks_config:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

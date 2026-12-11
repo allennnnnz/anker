@@ -14,7 +14,7 @@
 - 選用既有圖片、啟閉螢保。
 - 相同圖片跳過重寫；8 個槽位全滿時回報忙碌，保留既有圖片。
 - 從 macOS OpenUsage 或 Linux CodexBar CLI 讀取 Codex／Claude 的 Session、Weekly 剩餘比例，產生四列用量卡。
-- 常駐更新器偵測數值與 USB 連線狀態；內容相同不寫入。更新後讀回驗證，再清理本機管理的舊卡。
+- 單一顯示控制器在用量卡與 agent 通知間切換；完成提示顯示 60 秒，待處理提示直到事件解除。內容相同不寫入，換圖後讀回驗證。
 
 官方 App 不必常駐。它正在使用序列埠時，SDK 會先透過官方本機中繼協調；收到忙碌回覆就停止該次交易。HTTP API 與中繼是兩個不同介面：本專案 API 為 `127.0.0.1:38471`，官方 `47291` WebSocket 只處理連線占用協調。
 
@@ -36,12 +36,26 @@ python3 -m venv .venv
 ```sh
 .venv/bin/anker-usage-card preview  # 只產生預覽，不操作裝置
 .venv/bin/anker-usage-card upload   # 上傳當前四項用量並讀回驗證
-.venv/bin/anker-autostart install   # 登入後自動執行 watcher；立即啟動
+.venv/bin/anker-autostart install   # 登入後自動執行顯示控制器；立即啟動
+.venv/bin/anker-agent-hooks install # 將 Codex／Claude Code 本機事件接入控制器
 ```
 
 預覽、JPEG 和**最新一份**精簡資料存於 `~/Library/Application Support/AnkerDevice/usage-card/`。資料只有兩個 provider 的 Session／Weekly **剩餘百分比**、可用的重置時間、擷取時間與過期標記；不保存歷次用量。圖卡採黑底、灰色長條與大字。OpenUsage 沒有報告的項目顯示 `--`，不冒充 0%。多個同類 provider 帳號時先報錯，避免選錯帳號。
 
-watcher 每 10 秒檢查 OpenUsage 本機資料及裝置連線，只有畫面內容變動或重新接上裝置且需要更新時才寫入 JPEG。來源沒有推送事件，因此這是短間隔輪詢；OpenUsage 自己的網路刷新頻率由 OpenUsage 決定。OpenUsage 未啟動時，Mac watcher 會嘗試啟動它。使用 `anker-autostart uninstall` 可移除登入常駐。官方管理 App 佔用 USB 時，watcher 會稍後重試。
+顯示控制器每 10 秒檢查 OpenUsage 本機資料，約每 2 秒檢查通知與裝置連線。用量來源沒有推送事件，因此這是短間隔輪詢；OpenUsage 自己的網路刷新頻率由 OpenUsage 決定。OpenUsage 未啟動時，Mac 服務會嘗試啟動它。`anker-autostart uninstall` 可移除登入常駐；`anker-agent-hooks uninstall` 只移除本專案寫入的 hooks。官方管理 App 佔用 USB 時，控制器會稍後重試。
+
+Codex 的本機非受管 hook 需在 Codex 內審核信任後才會執行，請到 Codex 的 `/hooks` 或桌面版 Settings → Hooks 檢查；安裝器不更動現有的 `notify`。Cloud 協調的任務不保證執行本機 command hook。本專案的 hook 僅投遞事件，不代替你核准任何工具使用。
+
+可手動驗證通知卡：
+
+```sh
+.venv/bin/anker-event send --source codex --session demo --kind completed --title 'Fixed login validation'
+.venv/bin/anker-event status
+.venv/bin/anker-event send --source claude --session review --kind needs_action --title 'Review the plan'
+.venv/bin/anker-event resolve --source claude --session review
+```
+
+完成通知 60 秒後返回用量卡。待處理通知在 hook 偵測到 agent 繼續工作、使用者回覆或你手動 `resolve` 後返回用量卡。通知卡保留已確認的大字版面：上方顯示來源與狀態，其餘空間顯示最多五行執行內容。圖卡由程式碼繪製；目前從 Codex／Claude Code 的本機 hooks 收事件，另以 Codex 本機 JSONL 日誌補捉部分事件。日誌格式可能變動；可設 `ANKER_CODEX_LOGS=0` 停用這個來源。一般 Claude 聊天、macOS 所有 App 通知與 Codex 雲端任務尚未接入。A210C 的通知會在自訂螢保畫面顯示，不會強制切離原生狀態頁。
 
 ## Linux 主機
 
@@ -54,13 +68,14 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 .venv/bin/anker-usage-card preview --source codexbar
 .venv/bin/anker-autostart install
+.venv/bin/anker-agent-hooks install
 ```
 
-Linux watcher 預設每 60 秒讀取 CodexBar。請讓執行的使用者可存取 A210C 的 `/dev/ttyACM*` 或 `/dev/ttyUSB*`；不同發行版可能需要 `dialout` 群組或 udev 規則。Linux 的硬體通訊與自動啟動仍需在你的 Linux 主機上實測。`anker-autostart uninstall` 可停用服務。
+Linux 控制器預設每 60 秒讀取 CodexBar。請讓執行的使用者可存取 A210C 的 `/dev/ttyACM*` 或 `/dev/ttyUSB*`；不同發行版可能需要 `dialout` 群組或 udev 規則。Linux 的硬體通訊、hooks 與自動啟動仍需在你的 Linux 主機上實測。`anker-autostart uninstall` 可停用服務。
 
-兩台電腦各自監測資料來源；擴充塢接到哪台，就由哪台的 watcher 透過 USB 補上最新數值。擴充塢未接任何已設定的主機，或主機離線且來源沒有新資料時，螢幕保留最後一張圖，無法自行取得其他電腦的最新帳戶額度。
+兩台電腦各自監測資料來源與本機 agent 事件；擴充塢接到哪台，就顯示哪台的用量與通知。擴充塢未接任何已設定的主機，或主機離線且來源沒有新資料時，螢幕保留最後一張圖，無法自行取得新資訊。
 
-前景執行 API 可用 `.venv/bin/anker-api`；背景服務支援 `anker-service start|status|stop`。watcher 會在需要時啟動本機 API。
+前景執行 API 可用 `.venv/bin/anker-api`；背景服務支援 `anker-service start|status|stop`。顯示控制器會在需要時啟動本機 API。
 
 若官方管理 App 回報忙碌，先結束它的裝置管理連線，再重試。資料傳輸本身完全由程式執行。
 
@@ -109,7 +124,7 @@ HTTP 與未來的更新器應共用同一個服務實例，讓硬體交易依序
 .venv/bin/anker-client enable
 ```
 
-上傳 API 不會自動開啟螢保；啟閉由獨立操作決定。watcher 僅刪除它記錄為自己建立、且已不再選用的舊卡片。若 8 個槽位已滿，會停止該次上傳並保留原圖。
+上傳 API 不會自動開啟螢保；啟閉由獨立操作決定。顯示控制器僅刪除它記錄為自己建立、且已不再選用的舊卡片。若 8 個槽位已滿，會停止該次上傳並保留原圖。
 
 ## 整體架構與下一步
 
@@ -117,22 +132,25 @@ HTTP 與未來的更新器應共用同一個服務實例，讓硬體交易依序
 
 ```mermaid
 flowchart TD
-    P[macOS OpenUsage / Linux CodexBar CLI] --> N[四項用量快照]
-    N --> R[320×240 圖卡 renderer：已實作]
-    R --> U[常駐更新器與受管理槽位清理]
-    U --> A[本機 HTTP API]
+    P[macOS OpenUsage / Linux CodexBar CLI] --> N[用量資料插件]
+    H[Codex / Claude 本機 hooks] --> E[事件儲存]
+    L[Codex 本機 JSONL 日誌] --> E
+    N --> U[DisplayController]
+    E --> U
+    U --> R[用量 / 通知 JPEG renderer]
+    R --> A[本機 HTTP API]
     C[CLI / 其他本機程式] --> A[HTTP API：已實作]
     A --> S
     S --> D[Device 指令與 protocol：已實作]
     D --> T[USB CDC transport：已實作]
-    T --> H[Anker A210C]
+    T --> DCK[Anker A210C]
 ```
 
 新增功能沿用相同 USB 通道，仍需各自的指令編碼與回應解析；目前驗證範圍是自訂螢保。
 
 詳細設計見 [架構](docs/architecture.md)、[協定](docs/protocol.md)、[實機驗證](docs/hardware-validation.md)。
 
-下一個功能的 [多功能顯示框架與 agent 通知設計](docs/plugin-framework.md) 記錄事件來源、顯示優先順序，以及需要先驗證的螢幕切換能力。
+[多功能顯示框架與 agent 通知](docs/plugin-framework.md) 記錄事件來源、顯示優先順序、AgentTally 的參考做法與剩餘限制。
 
 ## Runtime 與測試
 

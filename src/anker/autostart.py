@@ -1,4 +1,4 @@
-"""Install the quota watcher as a per-user login service."""
+"""Install the display controller as a per-user login service."""
 import argparse
 import os
 from pathlib import Path
@@ -15,8 +15,7 @@ LABEL = "com.allennnnnz.anker-usage-card"
 
 
 def _command():
-    source = "openusage" if sys.platform == "darwin" else "codexbar"
-    return [sys.executable, "-m", "anker.usage_card", "watch", "--source", source]
+    return [sys.executable, "-m", "anker.display"]
 
 
 def _mac_path():
