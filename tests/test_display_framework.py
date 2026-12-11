@@ -9,10 +9,10 @@ import unittest
 
 from anker.agent_hook import handle
 from anker.codex_logs import CodexLogSource
-from anker.display import DisplayController
+from anker.display import DisplayController, notification_page
 from anker.events import EventStore
 from anker.hooks_config import change as change_hooks
-from anker.notification_renderer import render_jpeg as render_notification
+from anker.notification_renderer import content_pages, render_jpeg as render_notification
 from anker.protocol import crc16
 from anker.usage_renderer import render_jpeg as render_usage
 
@@ -74,6 +74,22 @@ class DisplayFrameworkTests(unittest.TestCase):
             self.assertEqual(event["title"], "修好了登入頁面的驗證錯誤。 另外跑過測試。")
             self.assertEqual(event["project"], "checkout")
             self.assertLess(len(render_notification(event)), 65520)
+
+    def test_long_notification_shows_every_character_across_pages(self):
+        title = "修正通知內容顯示不完整。" * 30
+        pages = content_pages(title)
+        self.assertGreater(len(pages), 1)
+        self.assertEqual("".join("".join(lines) for lines in pages), title)
+        event = {"source": "codex", "kind": "completed", "title": title, "created": 1000}
+        self.assertEqual(notification_page(event, 1000), 0)
+        self.assertIn(len(pages) - 1, [notification_page(event, t) for t in range(1000, 1060)])
+        self.assertNotEqual(render_notification(event, 0), render_notification(event, 1))
+        self.assertTrue(all(len(render_notification(event, page)) < 65520
+                            for page in range(len(pages))))
+        with TemporaryDirectory() as root:
+            store = EventStore(Path(root) / "events.sqlite3")
+            store.emit("long", "codex", "s1", "completed", title, now=1000)
+            self.assertEqual(store.active(now=1001)[0]["title"], title)
 
     def test_notification_restores_usage_without_reupload_and_keeps_photo(self):
         with TemporaryDirectory() as root, patch.dict(os.environ, {"ANKER_STATE_DIR": root}):

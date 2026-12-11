@@ -40,29 +40,33 @@ def _content_font(text, size):
     return _font(size, True)
 
 
-def _wrap(draw, text, font, width, maximum=5):
+def _wrap(draw, text, font, width):
     remaining = " ".join(str(text).split())
     lines = []
-    while remaining and len(lines) < maximum:
+    while remaining:
         end = 1
         while end <= len(remaining) and draw.textbbox((0, 0), remaining[:end], font=font)[2] <= width:
             end += 1
         end = max(1, end - 1)
-        if end < len(remaining) and " " in remaining[:end]:
-            end = remaining[:end].rfind(" ")
-        if end < len(remaining) and len(remaining[end:].strip()) <= 3 and end > 7:
-            end -= 4
+        if end < len(remaining):
+            space = remaining.rfind(" ", 1, end + 1)
+            if space > 0:
+                end = space
         line = remaining[:end].strip()
         remaining = remaining[end:].strip()
-        if len(lines) == maximum - 1 and remaining:
-            while line and draw.textbbox((0, 0), line + "…", font=font)[2] > width:
-                line = line[:-1]
-            line += "…"
         lines.append(line)
     return lines
 
 
-def render(event, count=1):
+def content_pages(title):
+    image = Image.new("RGB", (1, 1))
+    draw = ImageDraw.Draw(image)
+    title = str(title or "").strip() or "AGENT"
+    lines = _wrap(draw, title, _content_font(title, 28), 282)
+    return [lines[index:index + 5] for index in range(0, len(lines), 5)]
+
+
+def render(event, page=0):
     image = Image.new("RGB", (320, 240), "#000000")
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((4, 4, 315, 235), radius=10,
@@ -70,19 +74,23 @@ def render(event, count=1):
     source = event["source"].upper()[:12]
     kind = event["kind"]
     status = "NEEDS YOU" if kind == "needs_action" else "DONE" if kind == "completed" else "NOTICE"
+    title = str(event.get("title") or "").strip() or "AGENT"
+    pages = content_pages(title)
+    page %= len(pages)
+    if len(pages) > 1:
+        status += f" {page + 1}/{len(pages)}"
     draw.text((18, 12), source, font=_font(24, True), fill="#F0F0F0")
     status_font = _font(19, True)
     width = draw.textbbox((0, 0), status, font=status_font)[2]
     draw.text((301 - width, 19), status, font=status_font, fill="#B8B8B8")
     draw.line((18, 57, 301, 57), fill="#505050", width=2)
-    title = str(event.get("title") or "AGENT")
     font = _content_font(title, 28)
-    for index, line in enumerate(_wrap(draw, title, font, 282)):
+    for index, line in enumerate(pages[page]):
         draw.text((18, 68 + 32 * index), line, font=font, fill="#E3E3E3")
     return image
 
 
-def render_jpeg(event, count=1):
+def render_jpeg(event, page=0):
     buffer = BytesIO()
-    render(event, count).save(buffer, format="JPEG", quality=88, subsampling=0, progressive=False)
+    render(event, page).save(buffer, format="JPEG", quality=88, subsampling=0, progressive=False)
     return device_jpeg(buffer.getvalue())

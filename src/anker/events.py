@@ -42,7 +42,7 @@ class EventStore:
                 ON CONFLICT(id) DO UPDATE SET title=excluded.title,
                 created=excluded.created, expires=excluded.expires, state='active',
                 project=excluded.project""",
-                       (event_id, source, session, kind, title[:120], now, expires, project[:28]))
+                       (event_id, source, session, kind, title, now, expires, project[:28]))
 
     def resolve(self, source, session):
         with self._db() as db:

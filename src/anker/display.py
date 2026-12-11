@@ -13,7 +13,7 @@ from .client import request
 from .codex_logs import CodexLogSource
 from .config import state_dir
 from .events import EventStore
-from .notification_renderer import render_jpeg as render_notification
+from .notification_renderer import content_pages, render_jpeg as render_notification
 from .protocol import crc16
 from .usage_card import _ensure_api, _snapshot, _save_latest
 from .usage_renderer import render_jpeg as render_usage
@@ -125,6 +125,12 @@ def _cached_usage():
     return value
 
 
+def notification_page(event, now):
+    pages = content_pages(event["title"])
+    duration = min(10, 54 / len(pages))
+    return int(max(0, now - event["created"]) / duration) % len(pages)
+
+
 def run(interval=2):
     source = "openusage" if sys.platform == "darwin" else "codexbar"
     store = EventStore()
@@ -155,7 +161,9 @@ def run(interval=2):
         events = store.active()
         try:
             if events:
-                result = controller.publish("notification", render_notification(events[0], len(events)))
+                event = events[0]
+                result = controller.publish("notification", render_notification(
+                    event, notification_page(event, time.time())))
             elif snapshot is not None:
                 result = controller.publish("usage", render_usage(snapshot))
                 controller.retire_notification()

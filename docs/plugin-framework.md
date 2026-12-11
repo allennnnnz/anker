@@ -21,7 +21,7 @@ Claude hooks ────────── AgentSource ──┤               
 
 來源插件輸出標準化事件；renderer 將選中的狀態畫成 JPEG。來源插件與 hook 不接觸 USB，避免互相覆蓋畫面或阻塞 agent 的授權提示。控制器完成去重、優先順序、超時、裝置重接後補顯、讀回驗證與圖片槽清理。事件暫存於本機 SQLite，完成通知滿 60 秒便刪除；沒有用量或通知歷史圖庫。
 
-事件的最低欄位：`id`、`source`、`kind`、`session`、`title`、`project`、`created`、`state`。`kind` 為 `needs_action`、`completed` 或 `notice`。只儲存顯示需要的短標題、專案名稱、來源與 ID，不保存完整 prompt、工具參數、憑證或完整對話。hook 以最後回覆的前兩個有內容的行產生完成摘要；已確認的通知版面在上方顯示執行者與狀態，其餘空間用大字顯示最多五行內容。
+事件的最低欄位：`id`、`source`、`kind`、`session`、`title`、`project`、`created`、`state`。`kind` 為 `needs_action`、`completed` 或 `notice`。只儲存顯示需要的摘要、專案名稱、來源與 ID，不保存完整 prompt、工具參數、憑證或完整對話。hook 以最後回覆的前兩個有內容的行產生最多 300 字的完成摘要；已確認的通知版面在上方顯示執行者與狀態，其餘空間用大字每頁顯示最多五行內容。較長的摘要會分頁輪播，頁碼放在狀態旁，不再於第五行直接截斷。
 
 優先順序：`needs_action` > 一般通知 > `completed` > 用量卡。同時有多則待處理事件時先顯示最新一則。完成通知 60 秒後過期。待處理事件在來源發出解除事件後清除；若來源沒有解除訊號，可用本機 `anker-event resolve` 手動清除。
 

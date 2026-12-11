@@ -55,7 +55,7 @@ Codex 的本機非受管 hook 需在 Codex 內審核信任後才會執行，請�
 .venv/bin/anker-event resolve --source claude --session review
 ```
 
-完成通知 60 秒後返回用量卡。待處理通知在 hook 偵測到 agent 繼續工作、使用者回覆或你手動 `resolve` 後返回用量卡。通知卡保留已確認的大字版面：上方顯示來源與狀態，其餘空間顯示最多五行執行內容。圖卡由程式碼繪製；目前從 Codex／Claude Code 的本機 hooks 收事件，另以 Codex 本機 JSONL 日誌補捉部分事件。日誌格式可能變動；可設 `ANKER_CODEX_LOGS=0` 停用這個來源。一般 Claude 聊天、macOS 所有 App 通知與 Codex 雲端任務尚未接入。A210C 的通知會在自訂螢保畫面顯示，不會強制切離原生狀態頁。
+完成通知 60 秒後返回用量卡。待處理通知在 hook 偵測到 agent 繼續工作、使用者回覆或你手動 `resolve` 後返回用量卡。通知卡保留已確認的大字版面：上方顯示來源與狀態，其餘空間每頁顯示最多五行執行內容；長文字約每 10 秒自動翻頁，頁碼會出現在狀態旁。完成摘要最多擷取 300 字。圖卡由程式碼繪製；目前從 Codex／Claude Code 的本機 hooks 收事件，另以 Codex 本機 JSONL 日誌補捉部分事件。日誌格式可能變動；可設 `ANKER_CODEX_LOGS=0` 停用這個來源。一般 Claude 聊天、macOS 所有 App 通知與 Codex 雲端任務尚未接入。A210C 的通知會在自訂螢保畫面顯示，不會強制切離原生狀態頁。
 
 ## Linux 主機
 

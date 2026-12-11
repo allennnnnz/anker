@@ -26,7 +26,10 @@ def _summary(payload, fallback):
         selected.append(line)
         if len(selected) == 2:
             break
-    return " ".join(selected)[:120] if selected else fallback
+    if not selected:
+        return fallback
+    summary = " ".join(selected)
+    return summary if len(summary) <= 300 else summary[:299].rstrip() + "…"
 
 
 def handle(source, payload, store=None, now=None):
