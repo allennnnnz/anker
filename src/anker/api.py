@@ -107,6 +107,12 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 raise ApiError(400, "Use a valid baseline JPEG")
             return self.respond(200, service.put_image(raw))
+        if self.command == "DELETE" and path == "/v1/screensaver/image":
+            data = self.object()
+            value = data.get("crc16")
+            if type(value) is not int or not 1 <= value <= 65535:
+                raise ApiError(400, "crc16 must be an integer from 1 to 65535")
+            return self.respond(200, service.delete_image(value))
         if self.command == "PUT" and path == "/v1/screensaver/enabled":
             data = self.object()
             if type(data.get("enabled")) is not bool:
@@ -139,6 +145,7 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = handle_api
     do_PUT = handle_api
     do_POST = handle_api
+    do_DELETE = handle_api
 
 
 def make_server(port=38471, directory=None, service=None):

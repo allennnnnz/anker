@@ -1,4 +1,5 @@
-"""macOS USB CDC transport for the Anker A210C."""
+"""POSIX USB CDC transport for the Anker A210C."""
+import sys
 import subprocess
 import time
 import serial
@@ -7,13 +8,16 @@ from serial.tools import list_ports
 
 class SerialTransport:
     def __init__(self):
-        ports = [p.device for p in list_ports.comports() if p.vid == 0x291a and p.pid == 0x010c and p.device.startswith('/dev/cu.')]
+        prefixes = ('/dev/cu.',) if sys.platform == 'darwin' else ('/dev/ttyACM', '/dev/ttyUSB')
+        ports = [p.device for p in list_ports.comports()
+                 if p.vid == 0x291a and p.pid == 0x010c and p.device.startswith(prefixes)]
         if len(ports) != 1:
             raise RuntimeError(f'Expected one A210C, found {len(ports)}')
         self.port = ports[0]
-        owners = subprocess.run(['lsof', '-nP', self.port], capture_output=True, text=True)
-        if owners.stdout.strip():
-            raise RuntimeError('A210C serial port remains in use; no connection was forced.')
+        if sys.platform == 'darwin':
+            owners = subprocess.run(['lsof', '-nP', self.port], capture_output=True, text=True)
+            if owners.stdout.strip():
+                raise RuntimeError('A210C serial port remains in use; no connection was forced.')
         self.serial = serial.Serial(self.port, 115200, timeout=.1, write_timeout=5, exclusive=True)
         self.serial.reset_input_buffer()
         self.buffer = bytearray()

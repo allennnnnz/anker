@@ -9,14 +9,18 @@ from .protocol import device_jpeg
 
 WIDTH, HEIGHT = 320, 240
 FONT_DIR = Path("/System/Library/Fonts/Supplemental")
+LINUX_FONT_DIR = Path("/usr/share/fonts/truetype/dejavu")
 
 
 def _font(size, bold=False):
-    path = FONT_DIR / ("Arial Bold.ttf" if bold else "Arial.ttf")
-    try:
-        return ImageFont.truetype(str(path), size)
-    except OSError:
-        return ImageFont.load_default()
+    paths = [FONT_DIR / ("Arial Bold.ttf" if bold else "Arial.ttf"),
+             LINUX_FONT_DIR / ("DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf")]
+    for path in paths:
+        try:
+            return ImageFont.truetype(str(path), size)
+        except OSError:
+            pass
+    return ImageFont.load_default(size=size)
 
 
 def _text_right(draw, x, y, value, font, color):
@@ -32,11 +36,11 @@ def render(snapshot):
         draw.rounded_rectangle((4, top, 315, top + 107), radius=9,
                                fill="#090909", outline="#353535", width=1)
         draw.text((15, top + 5), provider.upper(), font=_font(19, True), fill="#F4F4F4")
-        _text_right(draw, 303, top + 11, "STALE" if values["stale"] else "USED",
+        _text_right(draw, 303, top + 11, "STALE" if values["stale"] else "LEFT",
                     _font(12, True), "#BDBDBD")
         for window, line in (("session", top + 31), ("weekly", top + 70)):
             value = values[window]
-            percent = value["usedPercent"] if value else None
+            percent = value["remainingPercent"] if value else None
             label = "SESSION" if window == "session" else "WEEKLY"
             draw.text((15, line), label, font=_font(16, True), fill="#D4D4D4")
             shown = "--" if percent is None else f"{percent:.0f}%"

@@ -20,6 +20,10 @@ class FakeService:
         self.calls += 1
         return {"enabled": value}
 
+    def delete_image(self, checksum):
+        self.calls += 1
+        return {"deleted": checksum}
+
 
 class ApiTests(unittest.TestCase):
     @classmethod
@@ -72,6 +76,16 @@ class ApiTests(unittest.TestCase):
         code, result = self.call("GET", "/v1/device")
         self.assertEqual(code, 200)
         self.assertEqual(result, {"port": "test-device"})
+        self.assertEqual(self.service.calls, 1)
+
+    def test_delete_requires_valid_crc_and_authentication(self):
+        code, _ = self.call("DELETE", "/v1/screensaver/image", b'{"crc16":12}', auth=False)
+        self.assertEqual(code, 401)
+        code, _ = self.call("DELETE", "/v1/screensaver/image", b'{"crc16":0}')
+        self.assertEqual(code, 400)
+        self.assertEqual(self.service.calls, 0)
+        code, result = self.call("DELETE", "/v1/screensaver/image", b'{"crc16":12}')
+        self.assertEqual((code, result), (200, {"deleted": 12}))
         self.assertEqual(self.service.calls, 1)
 
 

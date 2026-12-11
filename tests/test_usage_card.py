@@ -21,10 +21,10 @@ class UsageCardTests(unittest.TestCase):
 
     def test_four_quota_windows_and_real_zero(self):
         snapshot = normalize_openusage(self.source)
-        self.assertEqual(snapshot["providers"]["codex"]["session"]["usedPercent"], 42)
-        self.assertEqual(snapshot["providers"]["codex"]["weekly"]["usedPercent"], 8)
-        self.assertEqual(snapshot["providers"]["claude"]["session"]["usedPercent"], 0)
-        self.assertEqual(snapshot["providers"]["claude"]["weekly"]["usedPercent"], 50)
+        self.assertEqual(snapshot["providers"]["codex"]["session"]["remainingPercent"], 58)
+        self.assertEqual(snapshot["providers"]["codex"]["weekly"]["remainingPercent"], 92)
+        self.assertEqual(snapshot["providers"]["claude"]["session"]["remainingPercent"], 100)
+        self.assertEqual(snapshot["providers"]["claude"]["weekly"]["remainingPercent"], 50)
         self.assertEqual(set(snapshot["providers"]["codex"]), {"fetchedAt", "stale", "session", "weekly"})
         self.assertEqual(render(snapshot).size, (320, 240))
         self.assertEqual(device_jpeg(render_jpeg(snapshot)), render_jpeg(snapshot))
@@ -47,6 +47,11 @@ class UsageCardTests(unittest.TestCase):
         self.source["providers"]["codex@second"] = self.source["providers"]["codex"]
         with self.assertRaisesRegex(ValueError, "multiple codex accounts"):
             normalize_openusage(self.source)
+
+    def test_uses_provider_remaining_when_reported(self):
+        self.source["providers"]["codex"]["resources"]["session"]["remaining"] = 57.5
+        snapshot = normalize_openusage(self.source)
+        self.assertEqual(snapshot["providers"]["codex"]["session"]["remainingPercent"], 57.5)
 
 
 if __name__ == "__main__":

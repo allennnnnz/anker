@@ -48,6 +48,11 @@ class DeviceService:
             device.select(checksum)
             return device.current()
 
+    def delete_image(self, checksum):
+        with self.transaction() as device:
+            device.delete(checksum)
+            return {"deleted": checksum, "current": device.current()}
+
     def put_image(self, raw):
         payload = device_jpeg(raw)
         checksum = crc16(payload)

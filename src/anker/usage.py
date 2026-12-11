@@ -32,8 +32,11 @@ def _window(resource):
     value = resource.get("used")
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= 100:
         return None
+    remaining = resource.get("remaining")
+    if isinstance(remaining, bool) or not isinstance(remaining, (int, float)) or not 0 <= remaining <= 100:
+        remaining = 100 - value
     reset = resource.get("resetsAt")
-    return {"usedPercent": value, "resetsAt": reset if isinstance(reset, str) else None}
+    return {"remainingPercent": remaining, "resetsAt": reset if isinstance(reset, str) else None}
 
 
 def normalize_openusage(data, now=None):
