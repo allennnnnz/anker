@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anker-device"
+version = "0.1.0"
+description = "Direct USB SDK and local HTTP API for the Anker A210C display"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pillow==13.0.0",
+  "pyserial==3.5",
+  "websocket-client==1.9.2",
+]
+
+[project.scripts]
+anker-api = "anker.api:main"
+anker-client = "anker.client:main"
+anker-service = "anker.manager:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
