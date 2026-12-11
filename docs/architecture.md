@@ -20,31 +20,29 @@ HTTP API 是本專案新增的服務。官方 `47291` 中繼沒有圖片或裝�
 
 ## 用量卡的上層規劃
 
-以下尚未實作，不會在目前的啟動流程中執行。
+目前完成 OpenUsage 的四項用量讀取與單次圖卡產生。自動更新尚未實作，不會在目前的啟動流程中執行。
 
 ### 1. 來源 adapters
 
-每個來源負責取得自己的資料與登入狀態，輸出統一的 `UsageSnapshot`。Codex 可優先驗證本機 App Server 的 `account/rateLimits/read`；Claude 的來源需再確認適合實際帳號的介面，另行實作 adapter。
+首版統一來源為本機 OpenUsage：它已整理 Codex 與 Claude 的 Session／Weekly，程式只讀 `127.0.0.1:6736/v1/limits`。因此我們不各自接觸 Codex／Claude 的憑證。若將來需要脫離 OpenUsage，再替換來源 adapter。
 
 建議資料欄位：
 
 ```text
 UsageSnapshot
-  provider                 codex / claude / future provider
-  observed_at              UTC timestamp
-  windows[]
-    id                     stable window identifier
-    used_percent           number or null
-    duration_seconds       number or null
-    resets_at              UTC timestamp or null
-  state                    available / stale / unavailable / login_required
+  providers.codex / providers.claude
+    fetchedAt              UTC timestamp or null
+    stale                  boolean
+    session / weekly
+      usedPercent          number or null
+      resetsAt             UTC timestamp or null
 ```
 
-未知值保留為 null，畫面呈現待連線或資料過期。時間窗長度採來源回傳值，不假設每個帳號都相同。登入憑證留在來源 adapter 所需的本機儲存，不放入 snapshot 或 repo。
+未知額度保留為 null，畫面顯示 `--`；不保存其他額度、歷史、帳號或登入憑證。OpenUsage 多帳號時目前明確報錯，避免默默選錯。最新快照存在本機 runtime，不提交到 repo。
 
 ### 2. 圖卡 renderer
 
-只接收 snapshot，產生 320×240 RGB 圖片；不碰 USB 或登入。輸出經 JPEG 正規化與容量檢查後，再交給更新器。它可獨立預覽、測試或切換版型。
+已實作單次 renderer：只接收 snapshot，產生 320×240 RGB 圖片；不碰 USB 或登入。輸出經 JPEG 正規化與容量檢查後，可獨立預覽或經本機 API 上傳。
 
 固定模板、GIF／影片限制、OpenUsage 參考與硬體更新策略詳見 [用量卡顯示設計](display-design.md)。
 
@@ -72,5 +70,5 @@ CRC16 用於裝置協定，完整內容雜湊用於應用層身分與去重；�
 
 1. 已完成：USB SDK、單次螢保更新、本機 API、實機讀回驗證。
 2. 下一步：受管理圖片槽位、可恢復更新交易、內容去重與刷新節流。
-3. 再接：Codex／Claude adapters、用量卡 renderer。
+3. 已完成：從 OpenUsage 擷取 Codex／Claude 四項額度、用量卡 renderer、手動上傳入口。
 4. 最後補：長時間執行、拔插恢復、自動啟動與其他裝置功能。

@@ -91,6 +91,17 @@ class Device:
         if self.current()['crc16'] != checksum:
             raise RuntimeError('Selected screensaver CRC did not match')
 
+    def delete(self, checksum):
+        """Remove one image by CRC; never erases all screensaver images."""
+        if not 0 < checksum <= 0xffff:
+            raise ValueError('A nonzero CRC16 is required')
+        if self.current()['crc16'] == checksum:
+            raise RuntimeError('Refusing to delete the selected screensaver')
+        self.send(bytes([2,26])+struct.pack('>H',checksum))
+        response = self.receive(b'\x0a\x1a', 3, 5)
+        if response[2] != 0:
+            raise RuntimeError(f'Screensaver delete status: {response[2]}')
+
     def enable(self, value):
         self.send(bytes([2,31,int(value)]))
         time.sleep(.1)

@@ -2,6 +2,7 @@ from pathlib import Path
 import unittest
 
 from anker.protocol import crc16, device_jpeg, upload_info
+from anker.device import Device
 from anker.transport import SerialTransport
 
 FIXTURE = Path(__file__).parent / "fixtures/screen-test.jpg"
@@ -68,6 +69,16 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 connection.send(value)
         self.assertEqual(connection.serial.writes, [])
+
+    def test_delete_refuses_current_image_and_uses_crc_command(self):
+        connection = transport([b"\x0a\x1a\x00"])
+        device = Device(connection)
+        device.current = lambda: {"crc16": 123}
+        with self.assertRaisesRegex(RuntimeError, "selected"):
+            device.delete(123)
+        self.assertEqual(connection.serial.writes, [])
+        device.delete(456)
+        self.assertEqual(connection.serial.writes, [b"\x02\x1a\x01\xc8"])
 
 
 if __name__ == "__main__":

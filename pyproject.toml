@@ -18,6 +18,7 @@ dependencies = [
 anker-api = "anker.api:main"
 anker-client = "anker.client:main"
 anker-service = "anker.manager:main"
+anker-usage-card = "anker.usage_card:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
