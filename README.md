@@ -132,6 +132,8 @@ flowchart TD
 
 詳細設計見 [架構](docs/architecture.md)、[協定](docs/protocol.md)、[實機驗證](docs/hardware-validation.md)。
 
+下一個功能的 [多功能顯示框架與 agent 通知設計](docs/plugin-framework.md) 記錄事件來源、顯示優先順序，以及需要先驗證的螢幕切換能力。
+
 ## Runtime 與測試
 
 macOS 的 token、程序資訊及日誌預設放在 `~/Library/Application Support/AnkerDevice/`。可用 `ANKER_STATE_DIR` 指定其他目錄。備份與執行狀態不放進 Git。
