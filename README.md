@@ -41,7 +41,7 @@ python3 -m venv .venv
 
 預覽、JPEG 和**最新一份**精簡資料存於 `~/Library/Application Support/AnkerDevice/usage-card/`。資料只有兩個 provider 的 Session／Weekly **剩餘百分比**、可用的重置時間、擷取時間與過期標記；不保存歷次用量。圖卡採黑底、灰色長條與大字。OpenUsage 沒有報告的項目顯示 `--`，不冒充 0%。多個同類 provider 帳號時先報錯，避免選錯帳號。
 
-watcher 每 10 秒檢查 OpenUsage 本機資料及裝置連線，只有畫面內容變動或重新接上裝置且需要更新時才寫入 JPEG。來源沒有推送事件，因此這是短間隔輪詢；OpenUsage 自己的網路刷新頻率由 OpenUsage 決定。使用 `anker-autostart uninstall` 可移除登入常駐。官方管理 App 佔用 USB 時，watcher 會稍後重試。
+watcher 每 10 秒檢查 OpenUsage 本機資料及裝置連線，只有畫面內容變動或重新接上裝置且需要更新時才寫入 JPEG。來源沒有推送事件，因此這是短間隔輪詢；OpenUsage 自己的網路刷新頻率由 OpenUsage 決定。OpenUsage 未啟動時，Mac watcher 會嘗試啟動它。使用 `anker-autostart uninstall` 可移除登入常駐。官方管理 App 佔用 USB 時，watcher 會稍後重試。
 
 ## Linux 主機
 

@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
 
 from .client import request
 from .codexbar import fetch_codexbar, normalize_codexbar
@@ -127,6 +128,7 @@ def main():
             parser.error("--interval must be at least one second")
         directory = state_dir() / "usage-card"
         previous_result = None
+        last_open_attempt = float("-inf")
         while True:
             try:
                 snapshot = _snapshot(args.source)
@@ -138,6 +140,12 @@ def main():
                 previous_result = event
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 print(f"Usage update pending: {error}", file=sys.stderr, flush=True)
+                if isinstance(error, urllib.error.URLError) and \
+                        args.source == "openusage" and sys.platform == "darwin" and \
+                        time.monotonic() - last_open_attempt >= 300:
+                    last_open_attempt = time.monotonic()
+                    subprocess.run(["open", "-a", "OpenUsage"],
+                                   capture_output=True, text=True, timeout=10)
             time.sleep(interval)
     snapshot = _snapshot(args.source)
     directory = state_dir() / "usage-card"
