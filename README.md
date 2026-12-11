@@ -79,6 +79,8 @@ HTTP 與未來的更新器應共用同一個服務實例，讓硬體交易依序
 
 ## 整體架構與下一步
 
+顯示格式與刷新方式見 [用量卡顯示設計](docs/display-design.md)。
+
 ```mermaid
 flowchart TD
     P[用量來源 adapters：規劃中] --> N[統一 UsageSnapshot：規劃中]
