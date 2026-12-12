@@ -36,6 +36,79 @@ class DisplayController:
     def _save(self, state):
         _save_latest(self.path, state)
 
+    def _forget(self, state, checksum):
+        if checksum in state["owned"]:
+            state["owned"].remove(checksum)
+        for role, card in list(state["cards"].items()):
+            if card["crc16"] == checksum:
+                del state["cards"][role]
+        self._save(state)
+
+    def _delete_owned(self, state, checksum):
+        """Remove one of our images; a missing old image is only a state cleanup."""
+        try:
+            request("DELETE", "/v1/screensaver/image", {"crc16": checksum})
+        except urllib.error.HTTPError as error:
+            try:
+                detail = json.loads(error.read()).get("error")
+            except (ValueError, AttributeError):
+                detail = None
+            if error.code != 409 or detail not in (
+                    "Screensaver delete status: 1", "Screensaver delete status: 2"):
+                raise
+            before = request("GET", "/v1/screensaver")["current"]["crc16"]
+            if before == checksum:
+                raise RuntimeError("Refusing to forget the selected managed image")
+            try:
+                request("POST", "/v1/screensaver/select", {"crc16": checksum})
+            except (OSError, ValueError):
+                after = request("GET", "/v1/screensaver")["current"]["crc16"]
+                if after != before:
+                    request("POST", "/v1/screensaver/select", {"crc16": before})
+                    raise RuntimeError("Managed image selection changed unexpectedly")
+                self._forget(state, checksum)
+                return False
+            request("POST", "/v1/screensaver/select", {"crc16": before})
+            raise RuntimeError("Managed image still exists but could not be deleted")
+        self._forget(state, checksum)
+        return True
+
+    def _make_room(self, state, role, force=False):
+        """Free one slot using only a verified managed CRC, never an external image."""
+        info = request("GET", "/v1/screensaver")
+        if not force and info["carousel"]["count"] < state.get("upload_limit", 8):
+            return
+        current = info["current"]["crc16"]
+        retained = {card["crc16"] for card in state["cards"].values()}
+        for checksum in list(state["owned"]):
+            if checksum != current and checksum not in retained:
+                if self._delete_owned(state, checksum):
+                    return
+
+        if current in state["owned"]:
+            handoffs = [card["crc16"] for card in state["cards"].values()
+                        if card["crc16"] != current]
+            fallback = state.get("fallback")
+            if fallback and fallback not in state["owned"]:
+                handoffs.append(fallback)
+            for handoff in handoffs:
+                try:
+                    request("POST", "/v1/screensaver/select", {"crc16": handoff})
+                except (OSError, ValueError):
+                    continue
+                if self._delete_owned(state, current):
+                    return
+                break
+        else:
+            ordered = list(state["owned"])
+            if role == "usage" and "notification" in state["cards"]:
+                notice = state["cards"]["notification"]["crc16"]
+                ordered.sort(key=lambda checksum: checksum != notice)
+            for checksum in ordered:
+                if checksum != current and self._delete_owned(state, checksum):
+                    return
+        raise RuntimeError("Image storage is full; no managed image can be safely replaced")
+
     def _adopt_usage_card(self, state, current):
         if state["cards"]:
             return
@@ -65,6 +138,9 @@ class DisplayController:
         info = request("GET", "/v1/screensaver")
         current = info["current"]["crc16"]
         self._adopt_usage_card(state, current)
+        if current and current not in state["owned"] and state.get("fallback") != current:
+            state["fallback"] = current
+            self._save(state)
         card = state["cards"].get(role)
 
         if current == checksum and ((card and card.get("sha256") == digest) or
@@ -81,7 +157,22 @@ class DisplayController:
             if selected:
                 action = "selected"
             else:
-                result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
+                self._make_room(state, role)
+                try:
+                    result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
+                except urllib.error.HTTPError as error:
+                    try:
+                        detail = json.loads(error.read()).get("error")
+                    except (ValueError, AttributeError):
+                        detail = None
+                    info = request("GET", "/v1/screensaver")
+                    count = info["carousel"]["count"]
+                    if error.code != 409 or detail != "Device declined image upload: 1" or count < 7:
+                        raise RuntimeError(detail or str(error)) from error
+                    state["upload_limit"] = min(state.get("upload_limit", 8), count)
+                    self._save(state)
+                    self._make_room(state, role, force=True)
+                    result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
                 if not result.get("verified") or result.get("sha256") != digest:
                     raise RuntimeError("Display image was not verified")
                 action = "uploaded"
@@ -108,11 +199,9 @@ class DisplayController:
             if checksum in retained:
                 continue
             try:
-                request("DELETE", "/v1/screensaver/image", {"crc16": checksum})
+                self._delete_owned(state, checksum)
             except (OSError, ValueError):
                 continue
-            state["owned"].remove(checksum)
-            self._save(state)
 
 
 def _cached_usage():
@@ -128,7 +217,7 @@ def _cached_usage():
 def notification_page(event, now):
     pages = content_pages(event["title"])
     duration = min(10, 54 / len(pages))
-    return int(max(0, now - event["created"]) / duration) % len(pages)
+    return min(len(pages) - 1, int(max(0, now - event["created"]) / duration))
 
 
 def run(interval=2):
@@ -138,7 +227,10 @@ def run(interval=2):
     controller = DisplayController()
     snapshot = _cached_usage()
     next_usage = 0
+    next_display_attempt = 0
     last_event = None
+    last_display_error = None
+    last_display_error_at = 0
     last_open_attempt = float("-inf")
     while True:
         now = time.monotonic()
@@ -159,6 +251,9 @@ def run(interval=2):
             except (OSError, ValueError) as error:
                 print(f"Codex log source pending: {error}", file=sys.stderr, flush=True)
         events = store.active()
+        if now < next_display_attempt:
+            time.sleep(interval)
+            continue
         try:
             if events:
                 event = events[0]
@@ -172,8 +267,20 @@ def run(interval=2):
             if result and (result != last_event or result["action"] != "unchanged"):
                 print(json.dumps(result), flush=True)
             last_event = result
+            last_display_error = None
+            next_display_attempt = 0
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            print(f"Display update pending: {error}", file=sys.stderr, flush=True)
+            detail = str(error)
+            if isinstance(error, urllib.error.HTTPError):
+                try:
+                    detail = json.loads(error.read()).get("error") or detail
+                except (ValueError, AttributeError):
+                    pass
+            if detail != last_display_error or now - last_display_error_at >= 60:
+                print(f"Display update pending: {detail}", file=sys.stderr, flush=True)
+                last_display_error = detail
+                last_display_error_at = now
+            next_display_attempt = now + 15
         time.sleep(interval)
 
 
