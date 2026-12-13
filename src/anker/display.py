@@ -19,6 +19,13 @@ from .usage_card import _ensure_api, _snapshot, _save_latest
 from .usage_renderer import render_jpeg as render_usage
 
 
+def _error_detail(error):
+    try:
+        return json.loads(error.read()).get("error")
+    except (ValueError, AttributeError):
+        return None
+
+
 class DisplayController:
     def __init__(self, directory=None):
         self.directory = directory or state_dir() / "display"
@@ -36,6 +43,54 @@ class DisplayController:
     def _save(self, state):
         _save_latest(self.path, state)
 
+    def _select_if_present(self, checksum):
+        try:
+            request("POST", "/v1/screensaver/select", {"crc16": checksum})
+        except urllib.error.HTTPError as error:
+            if error.code == 409 and _error_detail(error) == "Selected screensaver CRC did not match":
+                return False
+            raise
+        return True
+
+    def _record_card(self, state, role, card):
+        checksum = card["crc16"]
+        state["cards"][role] = card
+        if checksum not in state["owned"]:
+            state["owned"].append(checksum)
+        if state.get("fallback") == checksum:
+            state.pop("fallback")
+        state.pop("pending_upload", None)
+        self._save(state)
+
+    def _recover_upload(self, state, current):
+        pending = state.get("pending_upload")
+        if not pending:
+            return current
+        role, card = pending["role"], pending["card"]
+        checksum = card["crc16"]
+        # The device can save the JPEG before the host receives the reply.
+        if current == checksum or self._select_if_present(checksum):
+            received = request("GET", "/v1/screensaver/image")
+            if hashlib.sha256(received).hexdigest() != card["sha256"]:
+                if current and current != checksum:
+                    request("POST", "/v1/screensaver/select", {"crc16": current})
+                state.pop("pending_upload")
+                self._save(state)
+                raise RuntimeError("Interrupted upload CRC matches a different image")
+            self._record_card(state, role, card)
+            return checksum
+        state.pop("pending_upload")
+        self._save(state)
+        return current
+
+    def _upload(self, state, role, card, jpeg):
+        state["pending_upload"] = {"role": role, "card": card}
+        self._save(state)
+        result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
+        if not result.get("verified") or result.get("sha256") != card["sha256"]:
+            raise RuntimeError("Display image was not verified")
+        self._record_card(state, role, card)
+
     def _forget(self, state, checksum):
         if checksum in state["owned"]:
             state["owned"].remove(checksum)
@@ -49,23 +104,14 @@ class DisplayController:
         try:
             request("DELETE", "/v1/screensaver/image", {"crc16": checksum})
         except urllib.error.HTTPError as error:
-            try:
-                detail = json.loads(error.read()).get("error")
-            except (ValueError, AttributeError):
-                detail = None
+            detail = _error_detail(error)
             if error.code != 409 or detail not in (
                     "Screensaver delete status: 1", "Screensaver delete status: 2"):
                 raise
             before = request("GET", "/v1/screensaver")["current"]["crc16"]
             if before == checksum:
                 raise RuntimeError("Refusing to forget the selected managed image")
-            try:
-                request("POST", "/v1/screensaver/select", {"crc16": checksum})
-            except (OSError, ValueError):
-                after = request("GET", "/v1/screensaver")["current"]["crc16"]
-                if after != before:
-                    request("POST", "/v1/screensaver/select", {"crc16": before})
-                    raise RuntimeError("Managed image selection changed unexpectedly")
+            if not self._select_if_present(checksum):
                 self._forget(state, checksum)
                 return False
             request("POST", "/v1/screensaver/select", {"crc16": before})
@@ -136,12 +182,16 @@ class DisplayController:
         _ensure_api()
         state = self._load()
         info = request("GET", "/v1/screensaver")
-        current = info["current"]["crc16"]
+        current = self._recover_upload(state, info["current"]["crc16"])
         self._adopt_usage_card(state, current)
-        if current and current not in state["owned"] and state.get("fallback") != current:
+        if state.get("fallback") in state["owned"]:
+            state.pop("fallback")
+            self._save(state)
+        if current and current != checksum and current not in state["owned"] and not state.get("fallback"):
             state["fallback"] = current
             self._save(state)
         card = state["cards"].get(role)
+        target = {"crc16": checksum, "sha256": digest}
 
         if current == checksum and ((card and card.get("sha256") == digest) or
                                     request("GET", "/v1/screensaver/image") == jpeg):
@@ -159,30 +209,25 @@ class DisplayController:
             else:
                 self._make_room(state, role)
                 try:
-                    result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
+                    self._upload(state, role, target, jpeg)
                 except urllib.error.HTTPError as error:
-                    try:
-                        detail = json.loads(error.read()).get("error")
-                    except (ValueError, AttributeError):
-                        detail = None
+                    detail = _error_detail(error)
+                    if error.code != 409 or detail != "Device declined image upload: 1":
+                        raise RuntimeError(detail or str(error)) from error
+                    state.pop("pending_upload", None)
                     info = request("GET", "/v1/screensaver")
                     count = info["carousel"]["count"]
-                    if error.code != 409 or detail != "Device declined image upload: 1" or count < 7:
-                        raise RuntimeError(detail or str(error)) from error
-                    state["upload_limit"] = min(state.get("upload_limit", 8), count)
+                    if count >= 7:
+                        state["upload_limit"] = min(state.get("upload_limit", 8), count)
                     self._save(state)
+                    if count < 7:
+                        raise RuntimeError(detail) from error
                     self._make_room(state, role, force=True)
-                    result = request("PUT", "/v1/screensaver/image", jpeg, "image/jpeg")
-                if not result.get("verified") or result.get("sha256") != digest:
-                    raise RuntimeError("Display image was not verified")
+                    self._upload(state, role, target, jpeg)
                 action = "uploaded"
 
-        target = {"crc16": checksum, "sha256": digest}
-        if card != target:
-            state["cards"][role] = target
-            if checksum not in state["owned"]:
-                state["owned"].append(checksum)
-            self._save(state)
+        if state["cards"].get(role) != target and state.get("fallback") != checksum:
+            self._record_card(state, role, target)
         self._cleanup(state)
         return {"role": role, "action": action, "crc16": checksum}
 
@@ -272,10 +317,7 @@ def run(interval=2):
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
             detail = str(error)
             if isinstance(error, urllib.error.HTTPError):
-                try:
-                    detail = json.loads(error.read()).get("error") or detail
-                except (ValueError, AttributeError):
-                    pass
+                detail = _error_detail(error) or detail
             if detail != last_display_error or now - last_display_error_at >= 60:
                 print(f"Display update pending: {detail}", file=sys.stderr, flush=True)
                 last_display_error = detail

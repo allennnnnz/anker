@@ -35,7 +35,8 @@ class FakeDeviceApi:
             return self.images[self.current]
         if (method, route) == ("POST", "/v1/screensaver/select"):
             if data["crc16"] not in self.images:
-                raise OSError("Image was not on device")
+                raise HTTPError("local", 409, "Conflict", {}, io.BytesIO(
+                    b'{"error":"Selected screensaver CRC did not match"}'))
             self.current = data["crc16"]
             self.selected.append(self.current)
             return {"current": {"crc16": self.current}}
@@ -233,6 +234,40 @@ class DisplayFrameworkTests(unittest.TestCase):
                 controller._cleanup(controller._load())
             self.assertEqual(controller._load()["owned"], [])
             self.assertEqual(api.current, 1234)
+
+    def test_interrupted_upload_recovers_without_losing_fallback_or_leaking_slots(self):
+        with TemporaryDirectory() as root, patch.dict(os.environ, {"ANKER_STATE_DIR": root}):
+            api = FakeDeviceApi()
+            api.max_upload_count = 7
+            api.images.update({2000 + index: bytes([index]) for index in range(5)})
+            directory = Path(root) / "display"
+            controller = DisplayController(directory)
+            with patch("anker.display.request", api), patch("anker.display._ensure_api"):
+                controller.publish("usage", b"initial quota")
+
+            def dropped_reply(method, route, data=None, content_type="application/json"):
+                result = api(method, route, data, content_type)
+                if (method, route) == ("PUT", "/v1/screensaver/image"):
+                    raise TimeoutError("Reply lost after the device wrote the image")
+                return result
+
+            with patch("anker.display.request", dropped_reply), patch("anker.display._ensure_api"):
+                with self.assertRaises(TimeoutError):
+                    controller.publish("notification", b"transient notice")
+
+            # On restart the notification may already have expired and quota may have changed.
+            controller = DisplayController(directory)
+            with patch("anker.display.request", api), patch("anker.display._ensure_api"):
+                result = controller.publish("usage", b"latest quota")
+                controller.retire_notification()
+            self.assertEqual(result["action"], "uploaded")
+            self.assertEqual(len(api.images), 7)
+            self.assertEqual(api.images[1234], b"original photo")
+            self.assertNotIn(crc16(b"transient notice"), api.images)
+            state = controller._load()
+            self.assertEqual(state["fallback"], 1234)
+            self.assertEqual(state["owned"], [crc16(b"latest quota")])
+            self.assertNotIn("pending_upload", state)
 
     def test_hook_install_preserves_existing_settings_and_uninstall_removes_only_ours(self):
         with TemporaryDirectory() as root, patch.dict(os.environ, {
